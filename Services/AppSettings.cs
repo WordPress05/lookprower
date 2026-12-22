@@ -16,6 +16,9 @@ public sealed class AppSettings
 
     /// <summary>"list" = numeric rows, "trend" = history chart of the selected sensors.</summary>
     public string DisplayMode { get; set; } = "list";
+
+    /// <summary>Electricity price in yuan per kWh, for energy cost estimates.</summary>
+    public double ElectricityPricePerKwh { get; set; } = 0.6;
     public bool Topmost { get; set; } = true;
     public double Opacity { get; set; } = 1.0;
     public int RefreshSeconds { get; set; } = 1;

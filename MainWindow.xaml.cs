@@ -24,6 +24,8 @@ public partial class MainWindow : Window
     private readonly AppSettings _settings;
     private readonly Dictionary<string, Queue<float?>> _history = new();
     private const int HistoryCapacity = 120;
+    private readonly SensorStatistics _statistics = new();
+    private int _tickCount;
 
     private static readonly Color[] SeriesColors =
     {
@@ -39,6 +41,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         _settings = SettingsStore.Load();
+        _statistics.LoadTotals();
         InitializeComponent();
 
         if (_settings.WindowLeft.HasValue) Left = _settings.WindowLeft.Value;
@@ -63,6 +66,7 @@ public partial class MainWindow : Window
             _settings.WindowLeft = Left;
             _settings.WindowTop = Top;
             SettingsStore.Save(_settings);
+            _statistics.SaveTotals();
             _monitor.Dispose();
         };
 
@@ -79,7 +83,10 @@ public partial class MainWindow : Window
             // floating window (on the same monitor) and takes focus, instead of
             // opening modeless at screen center where it is easy to miss.
             var groups = SensorSelection.BuildChoices(_monitor.Snapshot(), _settings);
-            var win = new SettingsWindow(_settings, ApplySettings, IsAdministrator, IsPawnIoRunning(), groups) { Owner = this };
+            var win = new SettingsWindow(
+                _settings, ApplySettings, IsAdministrator, IsPawnIoRunning(), groups,
+                () => _statistics.GetRows(),
+                () => { _statistics.Reset(); Refresh(); }) { Owner = this };
             win.ShowDialog();
         }
         catch (Exception ex)
@@ -126,6 +133,9 @@ public partial class MainWindow : Window
         {
             var snapshot = _monitor.Snapshot();
             SampleHistory(snapshot);
+            _statistics.Observe(snapshot, DateTime.UtcNow);
+            if (++_tickCount % 10 == 0)
+                _statistics.SaveTotals();
             Render(snapshot);
             HintText.Text =
                 !IsAdministrator

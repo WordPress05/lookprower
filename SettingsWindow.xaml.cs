@@ -1,8 +1,10 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using LibreHardwareMonitor.Hardware;
 using lookprower.Services;
 
 namespace lookprower;
@@ -17,14 +19,21 @@ public partial class SettingsWindow : Window
     private readonly Action<AppSettings> _onChanged;
     private readonly List<CheckBox> _sensorChecks = new();
     private readonly HashSet<string> _defaultKeys = new();
+    private readonly Func<IReadOnlyList<SensorStatRow>> _statsProvider;
+    private readonly Action _resetStats;
     private bool _loading = true;
     private bool _bulkUpdating;
 
-    public SettingsWindow(AppSettings settings, Action<AppSettings> onChanged, bool isAdministrator, bool pawnioInstalled, IReadOnlyList<SensorChoiceGroup> sensorGroups)
+    public SettingsWindow(AppSettings settings, Action<AppSettings> onChanged, bool isAdministrator, bool pawnioInstalled, IReadOnlyList<SensorChoiceGroup> sensorGroups, Func<IReadOnlyList<SensorStatRow>> statsProvider, Action resetStats)
     {
         InitializeComponent();
         _settings = settings;
         _onChanged = onChanged;
+        _statsProvider = statsProvider;
+        _resetStats = resetStats;
+
+        PriceTextBox.Text = settings.ElectricityPricePerKwh.ToString("0.00", CultureInfo.InvariantCulture);
+        BuildStatsPanel();
 
         DisplayModeCombo.SelectedItem = string.Equals(settings.DisplayMode, "trend", StringComparison.OrdinalIgnoreCase)
             ? DisplayModeCombo.Items[1]
@@ -89,6 +98,28 @@ public partial class SettingsWindow : Window
                 Changed();
             }
         };
+        PriceTextBox.TextChanged += (_, _) =>
+        {
+            if (_loading)
+                return;
+            if (TryParsePrice(PriceTextBox.Text, out var price))
+            {
+                _settings.ElectricityPricePerKwh = price;
+                Changed();
+                BuildStatsPanel();
+            }
+        };
+        RefreshStatsButton.Click += (_, _) => BuildStatsPanel();
+        ResetStatsButton.Click += (_, _) =>
+        {
+            var answer = MessageBox.Show(this, "确定清零本次统计和累计用电量吗？",
+                "lookprower", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (answer == MessageBoxResult.Yes)
+            {
+                _resetStats();
+                BuildStatsPanel();
+            }
+        };
 
         _loading = false;
     }
@@ -149,6 +180,105 @@ public partial class SettingsWindow : Window
         // An explicit per-sensor selection replaces the category toggles.
         _settings.ShowPower = _settings.ShowTemperature = _settings.ShowLoad = true;
         Changed();
+    }
+
+    private static bool TryParsePrice(string text, out double price)
+    {
+        price = 0;
+        return (double.TryParse(text, NumberStyles.Any, CultureInfo.InvariantCulture, out price)
+                || double.TryParse(text, NumberStyles.Any, CultureInfo.CurrentCulture, out price))
+               && price >= 0;
+    }
+
+    private void BuildStatsPanel()
+    {
+        var price = _settings.ElectricityPricePerKwh;
+        var rows = _statsProvider();
+        var powerRows = rows.Where(r => r.Type == SensorType.Power).ToList();
+        var sessionKwh = powerRows.Sum(r => r.SessionEnergyKwh);
+        var totalKwh = powerRows.Sum(r => r.TotalEnergyKwh);
+        TotalSummaryText.Text =
+            $"本次运行用电：{sessionKwh:F3} kWh（约 {sessionKwh * price:F2} 元）    " +
+            $"累计用电：{totalKwh:F3} kWh（约 {totalKwh * price:F2} 元）";
+
+        StatsPanel.Children.Clear();
+
+        if (rows.Count == 0)
+        {
+            StatsPanel.Children.Add(new TextBlock
+            {
+                Text = "暂无统计数据…（运行几秒后刷新）",
+                Foreground = System.Windows.Media.Brushes.Gray,
+                FontSize = 12,
+            });
+            return;
+        }
+
+        StatsPanel.Children.Add(MakeStatGrid(new[] { "名称", "当前", "最小", "最大", "平均", "用电量(kWh)", "费用(元)" }, header: true));
+
+        foreach (var group in rows.GroupBy(r => r.HardwareName))
+        {
+            StatsPanel.Children.Add(new TextBlock
+            {
+                Text = group.Key,
+                FontWeight = FontWeights.Bold,
+                FontSize = 12,
+                Margin = new Thickness(0, 8, 0, 2),
+            });
+
+            foreach (var row in group)
+            {
+                var isPower = row.Type == SensorType.Power;
+                StatsPanel.Children.Add(MakeStatGrid(new[]
+                {
+                    row.SensorName,
+                    FormatStatValue(row.Type, row.Current),
+                    FormatStatValue(row.Type, row.Min),
+                    FormatStatValue(row.Type, row.Max),
+                    FormatStatValue(row.Type, row.Average),
+                    isPower ? $"{row.TotalEnergyKwh:F3}" : "—",
+                    isPower ? $"{row.TotalEnergyKwh * price:F2}" : "—",
+                }, header: false));
+            }
+        }
+    }
+
+    private static Grid MakeStatGrid(string[] cells, bool header)
+    {
+        var grid = new Grid { Margin = new Thickness(0, 1, 0, 1) };
+        var widths = new[] { 1.7, 0.85, 0.7, 0.7, 0.7, 1.0, 0.8 };
+        for (var col = 0; col < cells.Length; col++)
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(widths[col], GridUnitType.Star) });
+            var text = new TextBlock
+            {
+                Text = cells[col],
+                FontSize = header ? 10 : 11,
+                FontWeight = header ? FontWeights.Bold : FontWeights.Normal,
+                Foreground = header ? System.Windows.Media.Brushes.Gray : System.Windows.Media.Brushes.Black,
+                Margin = new Thickness(0, 0, 4, 0),
+            };
+            if (col > 0)
+                text.HorizontalAlignment = HorizontalAlignment.Right;
+            Grid.SetColumn(text, col);
+            grid.Children.Add(text);
+        }
+        return grid;
+    }
+
+    private static string FormatStatValue(SensorType type, double? value)
+    {
+        if (!value.HasValue)
+            return "未读到";
+        var v = value.Value;
+        return type switch
+        {
+            SensorType.Power => $"{v:F1} W",
+            SensorType.Temperature => $"{v:F0} °C",
+            SensorType.Load => $"{v:F0} %",
+            SensorType.Level => $"{v:F0} %",
+            _ => $"{v:F1}",
+        };
     }
 
     /// <summary>
