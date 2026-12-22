@@ -24,6 +24,20 @@ dotnet publish -c Release -r win-x64 --self-contained false
 
 > **管理员权限**：CPU 功率（RAPL/MSR）通常需要以管理员身份运行才能读到。普通权限下可能只显示温度/占用率，窗口底部会给出提示。
 
+### Windows 11 内存完整性 (HVCI) 与 PawnIO 驱动
+
+开启 HVCI（内存完整性）时，旧版 LibreHardwareMonitor 使用的 WinRing0 驱动会被 Windows 拦截，
+即使以管理员运行，CPU 温度/频率/功率也会读不到（传感器值为 null 或假 0）。本项目基于
+LibreHardwareMonitorLib 0.9.6，其通过官方 [PawnIO](https://pawnio.eu) 签名驱动访问硬件，
+可与 HVCI 共存。遇到 CPU 数据全为「未读到」时，请安装官方签名版：
+
+- 安装程序直达：https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe
+- 选择 Official/signed 版本；装完确认服务在运行（`sc query PawnIO` 显示 `RUNNING`），
+  然后以管理员身份重启 lookprower（窗口 ⚙ 设置里有「以管理员身份重启」）。
+
+> GPU 功率取决于显卡厂商接口：NVIDIA 经 NVML 读取，部分型号返回 `NOT_SUPPORTED`，
+> 本项目无法绕过硬件/驱动限制，此类卡的 GPU 功率会显示「未读到」（温度、占用率不受影响）。
+
 ## 复用说明
 
 采集层在 `Services/HardwareMonitorService.cs`：用 `LibreHardwareMonitor.Hardware.Computer` 打开
