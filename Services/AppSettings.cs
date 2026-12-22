@@ -6,6 +6,13 @@ public sealed class AppSettings
     public bool ShowPower { get; set; } = true;
     public bool ShowTemperature { get; set; } = true;
     public bool ShowLoad { get; set; } = true;
+
+    /// <summary>
+    /// Per-sensor selection (keys built by <see cref="HardwareMonitorService"/>).
+    /// Null means "use the default category-based display"; a non-null list
+    /// (possibly empty) means show exactly these sensors.
+    /// </summary>
+    public List<string>? VisibleSensors { get; set; }
     public bool Topmost { get; set; } = true;
     public double Opacity { get; set; } = 1.0;
     public int RefreshSeconds { get; set; } = 1;

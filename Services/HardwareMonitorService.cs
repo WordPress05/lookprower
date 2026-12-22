@@ -2,7 +2,7 @@ using LibreHardwareMonitor.Hardware;
 
 namespace lookprower.Services;
 
-public sealed record SensorReading(string Name, SensorType Type, float? Value);
+public sealed record SensorReading(string Name, SensorType Type, float? Value, string Key);
 
 public sealed record HardwareReading(
     string Name,
@@ -47,7 +47,11 @@ public sealed class HardwareMonitorService : IDisposable
             hardware.Update();
 
             var sensors = hardware.Sensors
-                .Select(s => new SensorReading(s.Name, s.SensorType, s.Value))
+                .Select(s => new SensorReading(
+                    s.Name,
+                    s.SensorType,
+                    s.Value,
+                    $"{hardware.HardwareType}|{hardware.Name}|{s.SensorType}|{s.Name}"))
                 .ToList();
 
             // Without elevation LHM reports dummy 0 W power values; only count real readings.

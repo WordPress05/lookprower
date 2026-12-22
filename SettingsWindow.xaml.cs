@@ -15,17 +15,20 @@ public partial class SettingsWindow : Window
 {
     private readonly AppSettings _settings;
     private readonly Action<AppSettings> _onChanged;
+    private readonly List<CheckBox> _sensorChecks = new();
+    private readonly HashSet<string> _defaultKeys = new();
     private bool _loading = true;
+    private bool _bulkUpdating;
 
-    public SettingsWindow(AppSettings settings, Action<AppSettings> onChanged, bool isAdministrator, bool pawnioInstalled)
+    public SettingsWindow(AppSettings settings, Action<AppSettings> onChanged, bool isAdministrator, bool pawnioInstalled, IReadOnlyList<SensorChoiceGroup> sensorGroups)
     {
         InitializeComponent();
         _settings = settings;
         _onChanged = onChanged;
 
-        ShowPowerCheck.IsChecked = settings.ShowPower;
-        ShowTemperatureCheck.IsChecked = settings.ShowTemperature;
-        ShowLoadCheck.IsChecked = settings.ShowLoad;
+        foreach (var key in sensorGroups.SelectMany(g => g.Choices).Where(c => c.IsChecked).Select(c => c.Key))
+            _defaultKeys.Add(key);
+        BuildSensorList(sensorGroups);
         TopmostCheck.IsChecked = settings.Topmost;
         OpacitySlider.Value = settings.Opacity * 100;
         OpacityValue.Text = $"{settings.Opacity * 100:F0}%";
@@ -42,9 +45,24 @@ public partial class SettingsWindow : Window
         InstallPawnioButton.Click += (_, _) => InstallPawnioDriver();
         CloseButton.Click += (_, _) => Close();
 
-        ShowPowerCheck.Click += (_, _) => { _settings.ShowPower = ShowPowerCheck.IsChecked == true; Changed(); };
-        ShowTemperatureCheck.Click += (_, _) => { _settings.ShowTemperature = ShowTemperatureCheck.IsChecked == true; Changed(); };
-        ShowLoadCheck.Click += (_, _) => { _settings.ShowLoad = ShowLoadCheck.IsChecked == true; Changed(); };
+        SelectAllButton.Click += (_, _) =>
+        {
+            _bulkUpdating = true;
+            foreach (var check in _sensorChecks)
+                check.IsChecked = true;
+            _bulkUpdating = false;
+            SaveSensorSelection();
+        };
+        RestoreDefaultButton.Click += (_, _) =>
+        {
+            _settings.VisibleSensors = null;
+            _settings.ShowPower = _settings.ShowTemperature = _settings.ShowLoad = true;
+            _bulkUpdating = true;
+            foreach (var check in _sensorChecks)
+                check.IsChecked = check.Tag is string key && _defaultKeys.Contains(key);
+            _bulkUpdating = false;
+            Changed();
+        };
         TopmostCheck.Click += (_, _) => { _settings.Topmost = TopmostCheck.IsChecked == true; Changed(); };
         OpacitySlider.ValueChanged += (_, _) =>
         {
@@ -67,6 +85,62 @@ public partial class SettingsWindow : Window
     }
 
     private void Changed() => _onChanged(_settings);
+
+    private void BuildSensorList(IReadOnlyList<SensorChoiceGroup> groups)
+    {
+        SensorListPanel.Children.Clear();
+        _sensorChecks.Clear();
+
+        if (groups.Count == 0)
+        {
+            SensorListPanel.Children.Add(new TextBlock
+            {
+                Text = "暂无传感器数据…",
+                Foreground = System.Windows.Media.Brushes.Gray,
+                Margin = new Thickness(0, 2, 0, 2),
+            });
+            return;
+        }
+
+        foreach (var group in groups)
+        {
+            SensorListPanel.Children.Add(new TextBlock
+            {
+                Text = group.HardwareName,
+                FontWeight = FontWeights.Bold,
+                Margin = new Thickness(0, 8, 0, 2),
+            });
+
+            foreach (var choice in group.Choices)
+            {
+                var check = new CheckBox
+                {
+                    Content = choice.Label,
+                    IsChecked = choice.IsChecked,
+                    Tag = choice.Key,
+                    Margin = new Thickness(14, 2, 0, 2),
+                };
+                // Checked/Unchecked (not Click): also fires for automation toggles.
+                check.Checked += (_, _) => SaveSensorSelection();
+                check.Unchecked += (_, _) => SaveSensorSelection();
+                _sensorChecks.Add(check);
+                SensorListPanel.Children.Add(check);
+            }
+        }
+    }
+
+    private void SaveSensorSelection()
+    {
+        if (_loading || _bulkUpdating)
+            return;
+        _settings.VisibleSensors = _sensorChecks
+            .Where(c => c.IsChecked == true)
+            .Select(c => (string)c.Tag)
+            .ToList();
+        // An explicit per-sensor selection replaces the category toggles.
+        _settings.ShowPower = _settings.ShowTemperature = _settings.ShowLoad = true;
+        Changed();
+    }
 
     /// <summary>
     /// Launches the bundled, unmodified official PawnIO setup

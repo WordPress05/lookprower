@@ -68,7 +68,8 @@ public partial class MainWindow : Window
             // Modal + owned + centered on this window: always appears next to the
             // floating window (on the same monitor) and takes focus, instead of
             // opening modeless at screen center where it is easy to miss.
-            var win = new SettingsWindow(_settings, ApplySettings, IsAdministrator, IsPawnIoRunning()) { Owner = this };
+            var groups = SensorSelection.BuildChoices(_monitor.Snapshot(), _settings);
+            var win = new SettingsWindow(_settings, ApplySettings, IsAdministrator, IsPawnIoRunning(), groups) { Owner = this };
             win.ShowDialog();
         }
         catch (Exception ex)
@@ -165,6 +166,17 @@ public partial class MainWindow : Window
 
     private List<(string Label, string Value)> BuildRows(HardwareReading hw)
     {
+        // Per-sensor selection mode: show exactly the sensors the user picked.
+        if (_settings.VisibleSensors is not null)
+        {
+            var selected = new HashSet<string>(_settings.VisibleSensors);
+            return hw.Sensors
+                .Where(s => selected.Contains(s.Key))
+                .OrderBy(s => SensorSelection.TypePriority(s.Type))
+                .Select(s => (s.Name, SensorSelection.FormatValue(s)))
+                .ToList();
+        }
+
         var rows = new List<(string, string)>();
 
         if (_settings.ShowPower)
