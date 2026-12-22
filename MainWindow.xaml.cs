@@ -21,7 +21,6 @@ public partial class MainWindow : Window
     private readonly HardwareMonitorService _monitor = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly AppSettings _settings;
-    private SettingsWindow? _settingsWindow;
 
     private static readonly bool IsAdministrator =
         new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
@@ -41,9 +40,10 @@ public partial class MainWindow : Window
         {
             if (e.ChangedButton != MouseButton.Left || e.ButtonState != MouseButtonState.Pressed)
                 return;
-            // Let button clicks work: only start a drag when the press did not hit a button.
-            if (!IsFromButton(e.OriginalSource as DependencyObject))
-                DragMove();
+            // Let button clicks work: only start a drag when the press is not over a button.
+            if (SettingsButton.IsMouseOver || CloseButton.IsMouseOver)
+                return;
+            DragMove();
         };
         CloseButton.Click += (_, _) => Close();
         SettingsButton.Click += (_, _) => OpenSettings();
@@ -60,28 +60,20 @@ public partial class MainWindow : Window
         Refresh();
     }
 
-    private static bool IsFromButton(DependencyObject? source)
-    {
-        while (source is not null)
-        {
-            if (source is Button)
-                return true;
-            source = VisualTreeHelper.GetParent(source);
-        }
-        return false;
-    }
-
     private void OpenSettings()
     {
-        if (_settingsWindow is not null)
+        try
         {
-            _settingsWindow.Activate();
-            return;
+            // Modal + owned + centered on this window: always appears next to the
+            // floating window (on the same monitor) and takes focus, instead of
+            // opening modeless at screen center where it is easy to miss.
+            var win = new SettingsWindow(_settings, ApplySettings, IsAdministrator) { Owner = this };
+            win.ShowDialog();
         }
-
-        _settingsWindow = new SettingsWindow(_settings, ApplySettings, IsAdministrator);
-        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
-        _settingsWindow.Show();
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"打开设置失败：{ex.Message}", "lookprower", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     private void ApplySettings(AppSettings settings)

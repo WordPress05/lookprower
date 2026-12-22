@@ -77,6 +77,12 @@ public partial class SettingsWindow : Window
         catch (Win32Exception)
         {
             // User cancelled the UAC prompt; stay in the current (non-elevated) instance.
+            MessageBox.Show(this, "已取消管理员重启，仍以普通权限运行（CPU 温度/功率可能读不到）。",
+                "lookprower", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"管理员重启失败：{ex.Message}", "lookprower", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 }
