@@ -39,12 +39,12 @@ public partial class MainWindow : Window
 
         MouseLeftButtonDown += (_, e) =>
         {
-            if (e.ChangedButton == MouseButton.Left && e.ButtonState == MouseButtonState.Pressed)
+            if (e.ChangedButton != MouseButton.Left || e.ButtonState != MouseButtonState.Pressed)
+                return;
+            // Let button clicks work: only start a drag when the press did not hit a button.
+            if (!IsFromButton(e.OriginalSource as DependencyObject))
                 DragMove();
         };
-        // Keep button clicks from starting a window drag.
-        CloseButton.PreviewMouseLeftButtonDown += (_, e) => e.Handled = true;
-        SettingsButton.PreviewMouseLeftButtonDown += (_, e) => e.Handled = true;
         CloseButton.Click += (_, _) => Close();
         SettingsButton.Click += (_, _) => OpenSettings();
         Closed += (_, _) =>
@@ -58,6 +58,17 @@ public partial class MainWindow : Window
         _timer.Tick += (_, _) => Refresh();
         _timer.Start();
         Refresh();
+    }
+
+    private static bool IsFromButton(DependencyObject? source)
+    {
+        while (source is not null)
+        {
+            if (source is Button)
+                return true;
+            source = VisualTreeHelper.GetParent(source);
+        }
+        return false;
     }
 
     private void OpenSettings()
