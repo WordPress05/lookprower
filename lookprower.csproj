@@ -14,4 +14,9 @@
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
   </ItemGroup>
 
+  <!-- Official PawnIO setup (signed, redistributed unmodified; see drivers/) -->
+  <ItemGroup>
+    <None Update="drivers\PawnIO_setup.exe" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

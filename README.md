@@ -31,8 +31,13 @@ dotnet publish -c Release -r win-x64 --self-contained false
 LibreHardwareMonitorLib 0.9.6，其通过官方 [PawnIO](https://pawnio.eu) 签名驱动访问硬件，
 可与 HVCI 共存。遇到 CPU 数据全为「未读到」时，请安装官方签名版：
 
-- 安装程序直达：https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe
-- 选择 Official/signed 版本；装完确认服务在运行（`sc query PawnIO` 显示 `RUNNING`），
+- 官方签名版安装程序已原样随仓库打包在 `drivers/PawnIO_setup.exe`（数字签名 `namazso.eu`，
+  文件未做任何修改：SHA256 `1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032`；
+  作者声明该安装器可未修改再分发）。下载本仓库后直接运行该文件、选 Official/signed 版本安装即可；
+  也可以先启动 lookprower，在 ⚙ 设置里点「安装 PawnIO 驱动」一键启动随附安装程序
+  （仍由你在安装向导中确认，不会静默安装）。驱动未运行时设置里会显示这个按钮，已运行时则隐藏。
+- 官网直达（同款安装程序）：https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe
+- 装完确认服务在运行（`sc query PawnIO` 显示 `RUNNING`），
   然后以管理员身份重启 lookprower（窗口 ⚙ 设置里有「以管理员身份重启」）。
 
 > GPU 功率取决于显卡厂商接口：NVIDIA 经 NVML 读取，部分型号返回 `NOT_SUPPORTED`，

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using lookprower.Services;
@@ -16,7 +17,7 @@ public partial class SettingsWindow : Window
     private readonly Action<AppSettings> _onChanged;
     private bool _loading = true;
 
-    public SettingsWindow(AppSettings settings, Action<AppSettings> onChanged, bool isAdministrator)
+    public SettingsWindow(AppSettings settings, Action<AppSettings> onChanged, bool isAdministrator, bool pawnioInstalled)
     {
         InitializeComponent();
         _settings = settings;
@@ -37,6 +38,8 @@ public partial class SettingsWindow : Window
 
         RestartAdminButton.Visibility = isAdministrator ? Visibility.Collapsed : Visibility.Visible;
         RestartAdminButton.Click += (_, _) => RestartElevated();
+        InstallPawnioButton.Visibility = pawnioInstalled ? Visibility.Collapsed : Visibility.Visible;
+        InstallPawnioButton.Click += (_, _) => InstallPawnioDriver();
         CloseButton.Click += (_, _) => Close();
 
         ShowPowerCheck.Click += (_, _) => { _settings.ShowPower = ShowPowerCheck.IsChecked == true; Changed(); };
@@ -64,6 +67,41 @@ public partial class SettingsWindow : Window
     }
 
     private void Changed() => _onChanged(_settings);
+
+    /// <summary>
+    /// Launches the bundled, unmodified official PawnIO setup
+    /// (drivers/PawnIO_setup.exe, signed by namazso.eu). The user still
+    /// confirms inside the installer wizard; nothing is installed silently.
+    /// </summary>
+    private void InstallPawnioDriver()
+    {
+        var installer = Path.Combine(AppContext.BaseDirectory, "drivers", "PawnIO_setup.exe");
+        if (!File.Exists(installer))
+        {
+            MessageBox.Show(this,
+                "未找到随附的 PawnIO_setup.exe。请从 https://pawnio.eu 下载官方安装程序后手动安装。",
+                "lookprower", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(installer) { Verb = "runas", UseShellExecute = true });
+            MessageBox.Show(this,
+                "PawnIO 安装向导已启动，请按向导完成安装。安装完成后请关闭并重新以管理员身份运行 lookprower。",
+                "lookprower", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Win32Exception)
+        {
+            MessageBox.Show(this, "已取消 PawnIO 安装。",
+                "lookprower", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"启动 PawnIO 安装程序失败：{ex.Message}",
+                "lookprower", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
 
     private void RestartElevated()
     {

@@ -38,6 +38,8 @@
 
         <Button x:Name="RestartAdminButton" Margin="0,16,0,0" Padding="0,6"
                 Content="以管理员身份重启（读取 CPU 温度/功率）" />
+        <Button x:Name="InstallPawnioButton" Margin="0,8,0,0" Padding="0,6"
+                Content="安装 PawnIO 驱动（读取 CPU 温度/功率）" />
 
         <TextBlock Margin="0,14,0,0" TextWrapping="Wrap" Foreground="#666666" FontSize="11"
                    Text="设置会自动保存到 %LOCALAPPDATA%\lookprower\settings.json。CPU 温度与功率（RAPL/MSR）需要管理员权限：WinRing0 驱动在普通权限下加载不了，读到的会是空值。" />

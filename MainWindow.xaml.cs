@@ -1,4 +1,5 @@
-﻿using System.Security.Principal;
+﻿using System.Diagnostics;
+using System.Security.Principal;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -67,12 +68,35 @@ public partial class MainWindow : Window
             // Modal + owned + centered on this window: always appears next to the
             // floating window (on the same monitor) and takes focus, instead of
             // opening modeless at screen center where it is easy to miss.
-            var win = new SettingsWindow(_settings, ApplySettings, IsAdministrator) { Owner = this };
+            var win = new SettingsWindow(_settings, ApplySettings, IsAdministrator, IsPawnIoRunning()) { Owner = this };
             win.ShowDialog();
         }
         catch (Exception ex)
         {
             MessageBox.Show(this, $"打开设置失败：{ex.Message}", "lookprower", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    /// <summary>True when the PawnIO kernel driver service exists and is running.</summary>
+    private static bool IsPawnIoRunning()
+    {
+        try
+        {
+            var psi = new ProcessStartInfo("sc.exe", "query PawnIO")
+            {
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            using var p = Process.Start(psi);
+            if (p is null) return false;
+            var output = p.StandardOutput.ReadToEnd();
+            if (!p.WaitForExit(3000)) return false;
+            return p.ExitCode == 0 && output.Contains("RUNNING", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
         }
     }
 
