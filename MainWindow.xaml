@@ -12,9 +12,14 @@
             <Grid Margin="0,0,0,8">
                 <TextBlock Text="lookprower" Foreground="White" FontSize="14" FontWeight="Bold"
                            VerticalAlignment="Center" />
-                <Button x:Name="CloseButton" Content="✕" HorizontalAlignment="Right"
-                        Width="24" Height="24" Background="Transparent" Foreground="#AAAAAA"
-                        BorderThickness="0" FontSize="12" Cursor="Hand" ToolTip="退出" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="SettingsButton" Content="⚙" Width="24" Height="24"
+                            Background="Transparent" Foreground="#AAAAAA" BorderThickness="0"
+                            FontSize="13" Cursor="Hand" ToolTip="设置" />
+                    <Button x:Name="CloseButton" Content="✕" Width="24" Height="24"
+                            Background="Transparent" Foreground="#AAAAAA" BorderThickness="0"
+                            FontSize="12" Cursor="Hand" ToolTip="退出" />
+                </StackPanel>
             </Grid>
 
             <StackPanel x:Name="ContentPanel" />

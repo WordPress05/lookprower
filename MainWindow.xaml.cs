@@ -1,4 +1,5 @@
-﻿using System.Windows;
+﻿using System.Security.Principal;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -9,31 +10,75 @@ using lookprower.Services;
 namespace lookprower;
 
 /// <summary>
-/// Desktop floating window: polls the hardware snapshot once per second
-/// and rebuilds the rows. Drag anywhere to move, ✕ to exit.
-/// Power sensors are shown for every device that exposes them
-/// (CPU package, GPU board, battery, PSU, ...); one representative
-/// temperature and load sensor per device are shown alongside.
+/// Desktop floating window: polls the hardware snapshot at the configured
+/// interval and rebuilds the rows. Drag anywhere (except buttons) to move,
+/// ⚙ opens settings, ✕ exits. Sensors that exist but have no reading
+/// (commonly CPU temperature/power without elevation) are shown as
+/// "未读到" instead of being silently hidden.
 /// </summary>
 public partial class MainWindow : Window
 {
     private readonly HardwareMonitorService _monitor = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly AppSettings _settings;
+    private SettingsWindow? _settingsWindow;
+
+    private static readonly bool IsAdministrator =
+        new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
 
     public MainWindow()
     {
+        _settings = SettingsStore.Load();
         InitializeComponent();
+
+        if (_settings.WindowLeft.HasValue) Left = _settings.WindowLeft.Value;
+        if (_settings.WindowTop.HasValue) Top = _settings.WindowTop.Value;
+        Opacity = Math.Clamp(_settings.Opacity, 0.4, 1.0);
+        Topmost = _settings.Topmost;
+        _timer.Interval = TimeSpan.FromSeconds(Math.Max(1, _settings.RefreshSeconds));
 
         MouseLeftButtonDown += (_, e) =>
         {
             if (e.ChangedButton == MouseButton.Left && e.ButtonState == MouseButtonState.Pressed)
                 DragMove();
         };
+        // Keep button clicks from starting a window drag.
+        CloseButton.PreviewMouseLeftButtonDown += (_, e) => e.Handled = true;
+        SettingsButton.PreviewMouseLeftButtonDown += (_, e) => e.Handled = true;
         CloseButton.Click += (_, _) => Close();
-        Closed += (_, _) => _monitor.Dispose();
+        SettingsButton.Click += (_, _) => OpenSettings();
+        Closed += (_, _) =>
+        {
+            _settings.WindowLeft = Left;
+            _settings.WindowTop = Top;
+            SettingsStore.Save(_settings);
+            _monitor.Dispose();
+        };
 
         _timer.Tick += (_, _) => Refresh();
         _timer.Start();
+        Refresh();
+    }
+
+    private void OpenSettings()
+    {
+        if (_settingsWindow is not null)
+        {
+            _settingsWindow.Activate();
+            return;
+        }
+
+        _settingsWindow = new SettingsWindow(_settings, ApplySettings, IsAdministrator);
+        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        _settingsWindow.Show();
+    }
+
+    private void ApplySettings(AppSettings settings)
+    {
+        Opacity = Math.Clamp(settings.Opacity, 0.4, 1.0);
+        Topmost = settings.Topmost;
+        _timer.Interval = TimeSpan.FromSeconds(Math.Max(1, settings.RefreshSeconds));
+        SettingsStore.Save(settings);
         Refresh();
     }
 
@@ -43,9 +88,12 @@ public partial class MainWindow : Window
         {
             var snapshot = _monitor.Snapshot();
             Render(snapshot);
-            HintText.Text = snapshot.HasAnyPower
-                ? "拖动移动 · 右上角 ✕ 退出"
-                : "未读到功率传感器：请以管理员身份运行（CPU 功率通常需要管理员权限）";
+            HintText.Text =
+                !IsAdministrator
+                    ? "未以管理员运行：CPU 温度/功率可能读不到，⚙ 设置里可重启为管理员 · 拖动移动"
+                    : snapshot.HasAnyPower
+                        ? "拖动移动 · ⚙ 设置 · ✕ 退出"
+                        : "未读到功率数据 · ⚙ 设置";
         }
         catch (Exception ex)
         {
@@ -88,21 +136,40 @@ public partial class MainWindow : Window
         }
     }
 
-    private static List<(string Label, string Value)> BuildRows(HardwareReading hw)
+    private List<(string Label, string Value)> BuildRows(HardwareReading hw)
     {
         var rows = new List<(string, string)>();
 
-        // All available power sensors, e.g. "CPU Package", GPU board power, battery discharge.
-        foreach (var s in hw.Sensors.Where(s => s.Type == SensorType.Power && s.Value.HasValue))
-            rows.Add((s.Name, $"{s.Value.GetValueOrDefault():F1} W"));
+        if (_settings.ShowPower)
+        {
+            // Real readings only: without elevation LHM returns dummy 0 W values.
+            var powers = hw.Sensors
+                .Where(s => s.Type == SensorType.Power && s.Value.HasValue && Math.Abs(s.Value.Value) > 0.01f)
+                .ToList();
+            foreach (var s in powers)
+                rows.Add((s.Name, $"{s.Value.GetValueOrDefault():F1} W"));
 
-        var temp = Pick(hw, SensorType.Temperature, "Package", "Core");
-        if (temp is not null)
-            rows.Add((temp.Name, $"{temp.Value.GetValueOrDefault():F0} °C"));
+            var hasPowerSensor = hw.Sensors.Any(s => s.Type == SensorType.Power);
+            var isGpu = hw.Type.ToString().StartsWith("Gpu", StringComparison.Ordinal);
+            if (powers.Count == 0 && (hasPowerSensor || isGpu))
+                rows.Add(("功率", "未读到"));
+        }
 
-        var load = Pick(hw, SensorType.Load, "Total", "Core", "GPU");
-        if (load is not null)
-            rows.Add((load.Name, $"{load.Value.GetValueOrDefault():F0} %"));
+        if (_settings.ShowTemperature)
+        {
+            var temp = Pick(hw, SensorType.Temperature, "Package", "Core");
+            if (temp is not null)
+                rows.Add((temp.Name, $"{temp.Value.GetValueOrDefault():F0} °C"));
+            else if (hw.Sensors.Any(s => s.Type == SensorType.Temperature))
+                rows.Add(("温度", "未读到"));
+        }
+
+        if (_settings.ShowLoad)
+        {
+            var load = Pick(hw, SensorType.Load, "Total", "Core", "GPU");
+            if (load is not null)
+                rows.Add((load.Name, $"{load.Value.GetValueOrDefault():F0} %"));
+        }
 
         // Battery percentage is useful next to the discharge wattage.
         if (hw.Type == HardwareType.Battery)
@@ -134,7 +201,7 @@ public partial class MainWindow : Window
     {
         var grid = new Grid { Margin = new Thickness(0, 1, 0, 1) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
 
         var left = new TextBlock { Text = label, Foreground = Brushes.LightGray, FontSize = 12 };
         var right = new TextBlock

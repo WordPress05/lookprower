@@ -50,7 +50,8 @@ public sealed class HardwareMonitorService : IDisposable
                 .Select(s => new SensorReading(s.Name, s.SensorType, s.Value))
                 .ToList();
 
-            if (sensors.Any(s => s.Type == SensorType.Power && s.Value.HasValue))
+            // Without elevation LHM reports dummy 0 W power values; only count real readings.
+            if (sensors.Any(s => s.Type == SensorType.Power && s.Value.HasValue && Math.Abs(s.Value.Value) > 0.01f))
                 hasPower = true;
 
             result.Add(new HardwareReading(hardware.Name, hardware.HardwareType, sensors));
