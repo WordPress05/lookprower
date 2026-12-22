@@ -22,6 +22,16 @@ public partial class MainWindow : Window
     private readonly HardwareMonitorService _monitor = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly AppSettings _settings;
+    private readonly Dictionary<string, Queue<float?>> _history = new();
+    private const int HistoryCapacity = 120;
+
+    private static readonly Color[] SeriesColors =
+    {
+        Color.FromRgb(0x4F, 0xC3, 0xF7), Color.FromRgb(0xFF, 0xB7, 0x4D),
+        Color.FromRgb(0xAE, 0xD5, 0x81), Color.FromRgb(0xF4, 0x8F, 0xB1),
+        Color.FromRgb(0xCE, 0x93, 0xD8), Color.FromRgb(0xFF, 0xF1, 0x76),
+        Color.FromRgb(0x80, 0xDE, 0xEA), Color.FromRgb(0xFF, 0xAB, 0x91),
+    };
 
     private static readonly bool IsAdministrator =
         new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
@@ -115,6 +125,7 @@ public partial class MainWindow : Window
         try
         {
             var snapshot = _monitor.Snapshot();
+            SampleHistory(snapshot);
             Render(snapshot);
             HintText.Text =
                 !IsAdministrator
@@ -129,9 +140,38 @@ public partial class MainWindow : Window
         }
     }
 
+    private void SampleHistory(PowerSnapshot snapshot)
+    {
+        foreach (var hw in snapshot.Hardware)
+        {
+            var visible = SensorSelection.EffectiveVisibleKeys(hw, _settings);
+            foreach (var s in hw.Sensors.Where(s => visible.Contains(s.Key)))
+            {
+                if (!_history.TryGetValue(s.Key, out var queue))
+                {
+                    queue = new Queue<float?>();
+                    _history[s.Key] = queue;
+                }
+
+                var value = s.Value.HasValue && !(s.Type == SensorType.Power && Math.Abs(s.Value.Value) <= 0.01f)
+                    ? s.Value
+                    : null;
+                queue.Enqueue(value);
+                while (queue.Count > HistoryCapacity)
+                    queue.Dequeue();
+            }
+        }
+    }
+
     private void Render(PowerSnapshot snapshot)
     {
         ContentPanel.Children.Clear();
+
+        if (string.Equals(_settings.DisplayMode, "trend", StringComparison.OrdinalIgnoreCase))
+        {
+            RenderTrend(snapshot);
+            return;
+        }
 
         foreach (var hw in snapshot.Hardware)
         {
@@ -162,6 +202,106 @@ public partial class MainWindow : Window
                 FontSize = 12,
             });
         }
+    }
+
+    private void RenderTrend(PowerSnapshot snapshot)
+    {
+        var series = new List<(SensorReading Sensor, Queue<float?> Points)>();
+        foreach (var hw in snapshot.Hardware)
+        {
+            var visible = SensorSelection.EffectiveVisibleKeys(hw, _settings);
+            foreach (var s in hw.Sensors
+                         .Where(s => visible.Contains(s.Key))
+                         .OrderBy(s => SensorSelection.TypePriority(s.Type)))
+            {
+                if (_history.TryGetValue(s.Key, out var points) && points.Count >= 2)
+                    series.Add((s, points));
+            }
+        }
+
+        const double chartWidth = 252;
+        const double chartHeight = 120;
+        var canvas = new Canvas
+        {
+            Width = chartWidth,
+            Height = chartHeight,
+            Background = new SolidColorBrush(Color.FromRgb(0x14, 0x14, 0x18)),
+            Margin = new Thickness(0, 0, 0, 6),
+        };
+
+        if (series.Count == 0)
+        {
+            var label = new TextBlock
+            {
+                Text = "趋势数据采集中…（勾选数据项后等待几秒）",
+                Foreground = Brushes.Gray,
+                FontSize = 12,
+            };
+            Canvas.SetLeft(label, 8);
+            Canvas.SetTop(label, 52);
+            canvas.Children.Add(label);
+            ContentPanel.Children.Add(canvas);
+            return;
+        }
+
+        var gridBrush = new SolidColorBrush(Color.FromArgb(50, 255, 255, 255));
+        for (var i = 1; i < 4; i++)
+        {
+            var y = chartHeight * i / 4;
+            canvas.Children.Add(new System.Windows.Shapes.Line
+            {
+                X1 = 0, X2 = chartWidth, Y1 = y, Y2 = y,
+                Stroke = gridBrush, StrokeThickness = 1,
+            });
+        }
+
+        for (var index = 0; index < series.Count; index++)
+        {
+            var (sensor, points) = series[index];
+            var brush = new SolidColorBrush(SeriesColors[index % SeriesColors.Length]);
+            var values = points.Where(p => p.HasValue).Select(p => p.GetValueOrDefault()).ToList();
+            if (values.Count == 0)
+                continue;
+
+            var min = values.Min();
+            var max = values.Max();
+            var range = max - min;
+            if (range <= 0.01f) { min -= 1; max += 1; range = max - min; }
+            min -= range * 0.1f;
+            max += range * 0.1f;
+            range = max - min;
+
+            var segment = new System.Windows.Shapes.Polyline { Stroke = brush, StrokeThickness = 1.5 };
+            var count = points.Count;
+            void Flush()
+            {
+                if (segment.Points.Count >= 2)
+                    canvas.Children.Add(segment);
+                segment = new System.Windows.Shapes.Polyline { Stroke = brush, StrokeThickness = 1.5 };
+            }
+
+            var i = 0;
+            foreach (var value in points)
+            {
+                if (!value.HasValue)
+                {
+                    Flush();
+                }
+                else
+                {
+                    var x = count > 1 ? i * (chartWidth / (count - 1)) : 0;
+                    var y = chartHeight - (value.Value - min) / range * chartHeight;
+                    segment.Points.Add(new Point(x, y));
+                }
+                i++;
+            }
+            Flush();
+        }
+
+        ContentPanel.Children.Add(canvas);
+
+        foreach (var (sensor, _) in series)
+            ContentPanel.Children.Add(MakeRow(sensor.Name, SensorSelection.FormatValue(sensor)));
     }
 
     private List<(string Label, string Value)> BuildRows(HardwareReading hw)

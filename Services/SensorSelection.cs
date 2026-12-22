@@ -108,6 +108,12 @@ public static class SensorSelection
         return keys;
     }
 
+    /// <summary>Effective visible keys: explicit per-sensor selection, else defaults.</summary>
+    public static HashSet<string> EffectiveVisibleKeys(HardwareReading hw, AppSettings settings) =>
+        settings.VisibleSensors is null
+            ? DefaultVisibleKeys(hw, settings)
+            : new HashSet<string>(settings.VisibleSensors);
+
     /// <summary>Builds the settings checklist groups from a snapshot.</summary>
     public static IReadOnlyList<SensorChoiceGroup> BuildChoices(PowerSnapshot snapshot, AppSettings settings)
     {

@@ -13,6 +13,9 @@ public sealed class AppSettings
     /// (possibly empty) means show exactly these sensors.
     /// </summary>
     public List<string>? VisibleSensors { get; set; }
+
+    /// <summary>"list" = numeric rows, "trend" = history chart of the selected sensors.</summary>
+    public string DisplayMode { get; set; } = "list";
     public bool Topmost { get; set; } = true;
     public double Opacity { get; set; } = 1.0;
     public int RefreshSeconds { get; set; } = 1;

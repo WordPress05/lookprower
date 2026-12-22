@@ -26,6 +26,9 @@ public partial class SettingsWindow : Window
         _settings = settings;
         _onChanged = onChanged;
 
+        DisplayModeCombo.SelectedItem = string.Equals(settings.DisplayMode, "trend", StringComparison.OrdinalIgnoreCase)
+            ? DisplayModeCombo.Items[1]
+            : DisplayModeCombo.Items[0];
         foreach (var key in sensorGroups.SelectMany(g => g.Choices).Where(c => c.IsChecked).Select(c => c.Key))
             _defaultKeys.Add(key);
         BuildSensorList(sensorGroups);
@@ -61,6 +64,12 @@ public partial class SettingsWindow : Window
             foreach (var check in _sensorChecks)
                 check.IsChecked = check.Tag is string key && _defaultKeys.Contains(key);
             _bulkUpdating = false;
+            Changed();
+        };
+        DisplayModeCombo.SelectionChanged += (_, _) =>
+        {
+            if (_loading || DisplayModeCombo.SelectedItem is not ComboBoxItem item) return;
+            _settings.DisplayMode = item.Tag?.ToString() ?? "list";
             Changed();
         };
         TopmostCheck.Click += (_, _) => { _settings.Topmost = TopmostCheck.IsChecked == true; Changed(); };
