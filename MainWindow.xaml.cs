@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Security.Principal;
 using System.Windows;
 using System.Windows.Controls;
@@ -219,89 +219,168 @@ public partial class MainWindow : Window
             }
         }
 
-        const double chartWidth = 252;
-        const double chartHeight = 120;
-        var canvas = new Canvas
-        {
-            Width = chartWidth,
-            Height = chartHeight,
-            Background = new SolidColorBrush(Color.FromRgb(0x14, 0x14, 0x18)),
-            Margin = new Thickness(0, 0, 0, 6),
-        };
-
         if (series.Count == 0)
         {
-            var label = new TextBlock
+            ContentPanel.Children.Add(new TextBlock
             {
                 Text = "趋势数据采集中…（勾选数据项后等待几秒）",
                 Foreground = Brushes.Gray,
                 FontSize = 12,
-            };
-            Canvas.SetLeft(label, 8);
-            Canvas.SetTop(label, 52);
-            canvas.Children.Add(label);
-            ContentPanel.Children.Add(canvas);
+            });
             return;
         }
 
-        var gridBrush = new SolidColorBrush(Color.FromArgb(50, 255, 255, 255));
-        for (var i = 1; i < 4; i++)
+        // Group by unit with one shared axis per chart. Normalizing every
+        // series independently made tiny wiggles (e.g. 3% CPU load) look
+        // like full-range swings and tangled all the lines together.
+        var groups = new (string Title, string AxisMaxLabel, Func<SensorType, bool> Match)[]
         {
-            var y = chartHeight * i / 4;
-            canvas.Children.Add(new System.Windows.Shapes.Line
-            {
-                X1 = 0, X2 = chartWidth, Y1 = y, Y2 = y,
-                Stroke = gridBrush, StrokeThickness = 1,
-            });
-        }
+            ("功率 (W)", "W", t => t == SensorType.Power),
+            ("温度 (°C)", "C", t => t == SensorType.Temperature),
+            ("占用率 / 电量 (%)", "%", t => t == SensorType.Load || t == SensorType.Level),
+        };
 
-        for (var index = 0; index < series.Count; index++)
+        const double chartWidth = 252;
+        const double chartHeight = 84;
+        var gridBrush = new SolidColorBrush(Color.FromArgb(50, 255, 255, 255));
+        var axisBrush = new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0x88));
+
+        foreach (var (title, axisKey, match) in groups)
         {
-            var (sensor, points) = series[index];
-            var brush = new SolidColorBrush(SeriesColors[index % SeriesColors.Length]);
-            var values = points.Where(p => p.HasValue).Select(p => p.GetValueOrDefault()).ToList();
-            if (values.Count == 0)
+            var groupSeries = series.Where(s => match(s.Sensor.Type)).ToList();
+            if (groupSeries.Count == 0)
                 continue;
 
-            var min = values.Min();
-            var max = values.Max();
+            var allValues = groupSeries
+                .SelectMany(s => s.Points)
+                .Where(p => p.HasValue)
+                .Select(p => p.GetValueOrDefault())
+                .ToList();
+            if (allValues.Count == 0)
+                continue;
+
+            float min, max;
+            if (axisKey == "W")
+            {
+                min = 0;
+                max = allValues.Max() * 1.15f;
+                if (max <= 0)
+                    max = 1;
+            }
+            else if (axisKey == "C")
+            {
+                min = (float)Math.Floor(allValues.Min() - 2);
+                max = (float)Math.Ceiling(allValues.Max() + 2);
+                if (max - min < 5)
+                    max = min + 5;
+            }
+            else
+            {
+                min = 0;
+                max = 100;
+            }
             var range = max - min;
-            if (range <= 0.01f) { min -= 1; max += 1; range = max - min; }
-            min -= range * 0.1f;
-            max += range * 0.1f;
-            range = max - min;
 
-            var segment = new System.Windows.Shapes.Polyline { Stroke = brush, StrokeThickness = 1.5 };
-            var count = points.Count;
-            void Flush()
+            ContentPanel.Children.Add(new TextBlock
             {
-                if (segment.Points.Count >= 2)
-                    canvas.Children.Add(segment);
-                segment = new System.Windows.Shapes.Polyline { Stroke = brush, StrokeThickness = 1.5 };
+                Text = title,
+                Foreground = new SolidColorBrush(Color.FromRgb(0x99, 0x99, 0x99)),
+                FontSize = 11,
+                Margin = new Thickness(0, 6, 0, 2),
+            });
+
+            var canvas = new Canvas
+            {
+                Width = chartWidth,
+                Height = chartHeight,
+                Background = new SolidColorBrush(Color.FromRgb(0x14, 0x14, 0x18)),
+                Margin = new Thickness(0, 0, 0, 2),
+            };
+
+            for (var i = 1; i < 4; i++)
+            {
+                var y = chartHeight * i / 4;
+                canvas.Children.Add(new System.Windows.Shapes.Line
+                {
+                    X1 = 0, X2 = chartWidth, Y1 = y, Y2 = y,
+                    Stroke = gridBrush, StrokeThickness = 1,
+                });
             }
 
-            var i = 0;
-            foreach (var value in points)
+            var maxLabel = new TextBlock { Text = axisKey == "%" ? "100%" : $"{max:F0}", Foreground = axisBrush, FontSize = 9 };
+            Canvas.SetLeft(maxLabel, 4);
+            Canvas.SetTop(maxLabel, 2);
+            canvas.Children.Add(maxLabel);
+
+            var minLabel = new TextBlock { Text = axisKey == "%" ? "0" : $"{min:F0}", Foreground = axisBrush, FontSize = 9 };
+            Canvas.SetLeft(minLabel, 4);
+            Canvas.SetTop(minLabel, chartHeight - 14);
+            canvas.Children.Add(minLabel);
+
+            for (var index = 0; index < groupSeries.Count; index++)
             {
-                if (!value.HasValue)
+                var (sensor, points) = groupSeries[index];
+                var brush = new SolidColorBrush(SeriesColors[index % SeriesColors.Length]);
+
+                var segment = new System.Windows.Shapes.Polyline { Stroke = brush, StrokeThickness = 1.5 };
+                var count = points.Count;
+                void Flush()
                 {
-                    Flush();
+                    if (segment.Points.Count >= 2)
+                        canvas.Children.Add(segment);
+                    segment = new System.Windows.Shapes.Polyline { Stroke = brush, StrokeThickness = 1.5 };
                 }
-                else
+
+                var i = 0;
+                foreach (var value in points)
                 {
-                    var x = count > 1 ? i * (chartWidth / (count - 1)) : 0;
-                    var y = chartHeight - (value.Value - min) / range * chartHeight;
-                    segment.Points.Add(new Point(x, y));
+                    if (!value.HasValue)
+                    {
+                        Flush();
+                    }
+                    else
+                    {
+                        var x = count > 1 ? i * (chartWidth / (count - 1)) : 0;
+                        var y = chartHeight - (value.Value - min) / range * chartHeight;
+                        segment.Points.Add(new Point(x, Math.Clamp(y, 0, chartHeight)));
+                    }
+                    i++;
                 }
-                i++;
+                Flush();
             }
-            Flush();
+
+            ContentPanel.Children.Add(canvas);
+
+            for (var index = 0; index < groupSeries.Count; index++)
+            {
+                var sensor = groupSeries[index].Sensor;
+                var brush = new SolidColorBrush(SeriesColors[index % SeriesColors.Length]);
+                ContentPanel.Children.Add(MakeColoredRow(sensor.Name, SensorSelection.FormatValue(sensor), brush));
+            }
         }
+    }
 
-        ContentPanel.Children.Add(canvas);
+    private static Grid MakeColoredRow(string label, string value, Brush color)
+    {
+        var grid = new Grid { Margin = new Thickness(0, 1, 0, 1) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
 
-        foreach (var (sensor, _) in series)
-            ContentPanel.Children.Add(MakeRow(sensor.Name, SensorSelection.FormatValue(sensor)));
+        var left = new TextBlock { Text = label, Foreground = color, FontSize = 11 };
+        var right = new TextBlock
+        {
+            Text = value,
+            Foreground = color,
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+
+        Grid.SetColumn(left, 0);
+        Grid.SetColumn(right, 1);
+        grid.Children.Add(left);
+        grid.Children.Add(right);
+        return grid;
     }
 
     private List<(string Label, string Value)> BuildRows(HardwareReading hw)
